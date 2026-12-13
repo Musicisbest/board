@@ -16,12 +16,13 @@ button{font:600 16px inherit;font-family:inherit;padding:10px 14px;border:1px so
 button.main{background:var(--go);color:#fff}
 #goal{font-size:34px;min-width:2em}
 #wrap{overflow:auto;max-width:100%}
-svg{display:block;margin:auto;width:min(96vw,calc(100vh - 210px));min-width:320px;touch-action:none}
+svg{display:block;margin:auto;width:min(96vw,calc(100vh - 270px));min-width:320px;touch-action:none}
 .big svg{width:1040px;touch-action:auto}
 #msg{min-height:1.4em;margin:4px}
 </style>
 </head>
 <body>
+<div class="bar"><button data-mode="orig" class="main">오리지널</button><button data-mode="basic">기본</button><button data-mode="hard">어려운</button></div>
 <div class="bar">
 <button id="draw" class="main">목표 뽑기</button>
 <span>목표 <b id="goal">?</b></span>
@@ -33,46 +34,48 @@ svg{display:block;margin:auto;width:min(96vw,calc(100vh - 210px));min-width:320p
 <div class="bar">
 <button id="undo">한 수 되돌리기</button>
 <button id="reset">처음 위치로</button>
+<button id="solve">정답 보기</button>
 <button id="zoom">칸 크게 (약 1cm)</button>
 <button id="round">새 맵</button>
-<button id="mode">어려운 버전</button>
 </div>
 <script>
 const N=20,D=[[0,-1],[1,0],[0,1],[-1,0]];
+const SETS=[[['#e03131','#1c6dd0','#2b8a3e','#f2b705','#adb5bd'],['빨강','파랑','초록','노랑','은색']],[['#f783ac','#69db7c','#adb5bd','#ffa94d','#74c0fc'],['분홍','초록','회색','주황','파랑']]];
 const SYM=[['★','#d98200'],['●','#d6336c'],['▲','#2b8a3e'],['◆','#1c6dd0'],['♥','#e03131'],['♣','#5f3dc4'],['♠','#0b7285'],['✚','#a9521b'],['☀','#c99700'],['☾','#7048a8']];
-const CH=[['분홍 로봇','#f783ac'],['초록 로봇','#69db7c'],['회색 로봇','#adb5bd'],['주황 로봇','#ffa94d'],['파랑 로봇','#74c0fc']];
-// 모양은 같고 색만 다른 로봇
-const bot=([x,y])=>`<g transform="translate(${x} ${y})"><path d="M0-2V-3.4" stroke="#17323a" stroke-width=".6"/><circle cy="-3.5" r=".7" fill="#17323a"/><rect x="-3" y="-2.2" width="6" height="5" rx="1.2" fill="#fff" stroke="#17323a" stroke-width=".6"/><circle cx="-1.3" r=".8" fill="#17323a"/><circle cx="1.3" r=".8" fill="#17323a"/><path d="M-1.4 1.7h2.8" stroke="#17323a" stroke-width=".6"/></g>`;
-let walls,syms,pos,start,hist=[],sel=0,goal=-1,won=false;
-const $=id=>document.getElementById(id);
-const rnd=n=>Math.random()*n|0;
-
+const SHAPE=['●','▲','■','★'],WILD=16,CENTER=[189,190,209,210];
+let COL,NAME,mode='orig',hard=false,walls,tc,kind,pos,start,hist=[],deck=[],turn=0,sel=0,goal=-1,won=false,diag={},portal=[],bent=false;
+const orig=()=>mode==='orig',targets=g=>tc.filter((_,j)=>kind[j]===g);
+const $=id=>document.getElementById(id),rnd=n=>Math.random()*n|0;
 function addWall(c,d){
   const x=c%N+D[d][0],y=(c/N|0)+D[d][1];
   walls[c]|=1<<d;
   if(x>=0&&y>=0&&x<N&&y<N)walls[y*N+x]|=1<<(d+2)%4;
 }
-// 직진하면서 지나가는 칸들 (대각선 벽에서 꺾이고, 포탈에서 순간이동)
-let hard=false,diag={},portal=[];
+// 벽이나 로봇을 만날 때까지 직진. 지나간 칸 목록을 돌려줌
 function path(s,d,p){
-  const a=[],seen=new Set(),who=p.indexOf(s);
-  let c=s;
+  const a=[],who=p.indexOf(s);
+  let c=s;bent=false;
   for(;;){
     if(walls[c]&1<<d)return a;
     let n=c+D[d][0]+D[d][1]*N;
     if(n!==s&&p.includes(n))return a;
     const j=portal.indexOf(n);
-    if(j>=0){const o=portal[1-j];if(o===s||!p.includes(o)){a.push(o);return a}} // 반대쪽 포탈에서 멈춤
+    if(j>=0){const o=portal[1-j];if(o===s||!p.includes(o)){a.push(o);return a}}
     c=n;
-    if(seen.has(c*4+d))return[]; // 끝없이 도는 길은 이동 불가
-    seen.add(c*4+d);a.push(c);
+    a.push(c);
+    if(a.length>1600)return[]; // 끝없이 도는 길
     const m=diag[c];
-    if(m&&m.color!==who)d=m.slash?d^1:3-d; // 같은 색은 통과
+    if(m&&m.color!==who){d=m.slash?d^1:3-d;bent=true}
   }
 }
-// 한 번에 갈 수 있는 칸 (도중에 지나가는 칸 포함)
+function place(used,ok){
+  for(;;){
+    const c=rnd(N*N),x=c%N,y=c/N|0;
+    if(x>0&&y>0&&x<N-1&&y<N-1&&!CENTER.includes(c)&&ok(c)&&used.every(u=>Math.abs(u%N-x)+Math.abs((u/N|0)-y)>2)){used.push(c);return c}
+  }
+}
+// 직진하며 지나가는 모든 칸
 const oneMove=()=>new Set(pos.flatMap(c=>[0,1,2,3].flatMap(d=>path(c,d,pos))));
-// 캐릭터 하나만 움직여서 닿을 수 있는 칸
 function reachable(){
   const all=new Set();
   pos.forEach((s,i)=>{
@@ -81,88 +84,139 @@ function reachable(){
   });
   return all;
 }
-function newRound(){
-    walls=Array(N*N).fill(0);
-    for(let i=0;i<N;i++){addWall(i,0);addWall(N*N-N+i,2);addWall(i*N,3);addWall(i*N+N-1,1)}
+function newMap(){
+  [COL,NAME]=SETS[orig()?0:1];hard=mode==='hard';
+  walls=Array(N*N).fill(0);diag={};portal=[];
+  for(let i=0;i<N;i++){addWall(i,0);addWall(N*N-N+i,2);addWall(i*N,3);addWall(i*N+N-1,1)}
+  const used=[];
+  if(orig()){
+    addWall(189,0);addWall(189,3);addWall(190,0);addWall(190,1);addWall(209,2);addWall(209,3);addWall(210,2);addWall(210,1);
+    for(const x of [2+rnd(6),11+rnd(6)]){addWall(x,1);addWall(N*N-N+x,1)}
+    for(const y of [2+rnd(6),11+rnd(6)]){addWall(y*N,2);addWall(y*N+N-1,2)}
+    tc=Array.from({length:17},()=>{const c=place(used,()=>true);addWall(c,rnd(2)*2);addWall(c,rnd(2)*2+1);return c});
+    kind=[...Array(17).keys()];deck=kind.slice();
+    pos=[];
+    while(pos.length<5){const c=rnd(N*N);if(!pos.includes(c)&&!used.includes(c)&&!CENTER.includes(c))pos.push(c)}
+  }else{
     for(let k=0;k<70;){
       const c=rnd(N*N),d=rnd(4);
-      const bits=[0,1,2,3].filter(b=>walls[c]&1<<b).length;
-      if(!(walls[c]&1<<d)&&bits<2){addWall(c,d);k++}
+      if(!(walls[c]&1<<d)&&[0,1,2,3].filter(b=>walls[c]&1<<b).length<2){addWall(c,d);k++}
     }
-    pos=[];
-    diag={};portal=[];
     if(hard){
-      const used=[];
-      while(used.length<7){
-        const c=rnd(N*N),x=c%N,y=c/N|0;
-        if(x>0&&y>0&&x<N-1&&y<N-1&&!walls[c]&&used.every(u=>Math.abs(u%N-x)+Math.abs((u/N|0)-y)>2))used.push(c);
-      }
-      used.slice(0,5).forEach((c,i)=>diag[c]={color:i,slash:rnd(2)});
-      portal=used.slice(5);
+      for(let i=0;i<5;i++){const c=place(used,c=>!walls[c]);diag[c]={color:i,slash:rnd(2)}}
+      portal=[place(used,c=>!walls[c]),place(used,c=>!walls[c])];
     }
-  shuffle();
+    shuffle();
+  }
+  clearGoal();
 }
-// 캐릭터와 문양만 새로 배치 (벽은 그대로)
+// 기본·어려운 버전: 로봇과 문양만 새로 배치
 function shuffle(){
-  let free;
+  const free=c=>!diag[c]&&!portal.includes(c);
+  let list;
   do{
     pos=[];
-    while(pos.length<5){const c=rnd(N*N);if(!pos.includes(c)&&!diag[c]&&!portal.includes(c))pos.push(c)}
+    while(pos.length<5){const c=rnd(N*N);if(!pos.includes(c)&&free(c))pos.push(c)}
     const one=oneMove();
-    free=[...reachable()].filter(c=>!pos.includes(c)&&!one.has(c)&&!diag[c]&&!portal.includes(c));
-  }while(free.length<10);
-  turn=0;
-  syms=SYM.map(()=>free.splice(rnd(free.length),1)[0]);
-  kinds=SYM.map((_,i)=>i);
-  if(Math.random()<.35){const a=rnd(10);kinds[(a+1+rnd(9))%10]=a} // 가끔 같은 문양 2개
+    list=[...reachable()].filter(c=>!pos.includes(c)&&!one.has(c)&&free(c));
+  }while(list.length<10);
+  tc=SYM.map(()=>list.splice(rnd(list.length),1)[0]);
+  kind=SYM.map((_,i)=>i);
+  if(Math.random()<.35){const a=rnd(10);kind[(a+1+rnd(9))%10]=a}
+  turn=0;goal=-1;
+}
+function clearGoal(){
   goal=-1;hist=[];start=pos.slice();won=false;
-  $('goal').textContent='?';
+  $('goal').textContent='?';$('goal').style.cssText='';
   $('msg').textContent='‘목표 뽑기’를 눌러 시작하세요.';
   draw();
 }
-let kinds=[],turn=0;
-const targets=g=>syms.filter((_,i)=>kinds[i]===g);
+function easyShot(t){
+  return pos.some((c,i)=>(t===WILD||i===(t/4|0))&&(c===tc[t]||[0,1,2,3].some(d=>path(c,d,pos).pop()===tc[t])));
+}
 function pick(){
-  if(turn>=3)shuffle(); // 3라운드마다 새 배치
-  const one=oneMove();
-  const ok=[...new Set(kinds)].filter(k=>k!==goal&&targets(k).every(c=>!pos.includes(c)&&!one.has(c)));
-  if(!ok.length){shuffle();return pick()}
-  turn++;
-  const r=reachable(),easy=ok.filter(k=>targets(k).some(c=>r.has(c))),list=easy.length?easy:ok;
-  goal=list[rnd(list.length)];
+  if(orig()){
+    if(!deck.length){$('msg').textContent='목표 17개가 모두 끝났어요. ‘새 맵’을 눌러주세요.';return}
+    const ok=deck.filter(t=>!easyShot(t)),list=ok.length?ok:deck;
+    goal=list[rnd(list.length)];deck.splice(deck.indexOf(goal),1);
+  }else{
+    if(turn>=3)shuffle();
+    const one=oneMove();
+    const ok=[...new Set(kind)].filter(k=>k!==goal&&targets(k).every(c=>!pos.includes(c)&&!one.has(c)));
+    if(!ok.length){shuffle();return pick()}
+    goal=ok[rnd(ok.length)];turn++;
+  }
   start=pos.slice();hist=[];won=false;
-  $('goal').textContent=SYM[goal][0]+'\uFE0E';
-  $('goal').style.color=SYM[goal][1];
-  $('msg').textContent='라운드 '+turn+'/3'+(turn===1?' (새 배치)':'')+': 최소 몇 번이면 갈 수 있을까요?';
+  const g=$('goal'),wild=orig()&&goal===WILD;
+  g.textContent=(!orig()?SYM[goal][0]:wild?'✦':SHAPE[goal%4])+'\uFE0E';
+  g.style.cssText=wild?'background:linear-gradient(135deg,red,orange,green,blue,purple);-webkit-background-clip:text;color:transparent':'color:'+(orig()?COL[goal/4|0]:SYM[goal][1]);
+  $('msg').textContent=orig()?(wild?'아무 로봇이나':NAME[goal/4|0]+' 로봇이')+' 도착해야 해요. (남은 목표 '+deck.length+'개)':'라운드 '+turn+'/3: 최소 몇 번이면 갈 수 있을까요?';
   draw();
 }
 function move(d){
   if(won)return;
-  const a=path(pos[sel],d,pos);
-  const t=targets(goal),hit=a.find(c=>t.includes(c));
-  if(!a.length||a[a.length-1]===pos[sel]&&hit===undefined)return;
-  // 지나가는 길에 목표가 있으면 거기서 멈춤
-  const n=hit??a.pop();
-  hist.push([sel,pos[sel]]);pos[sel]=n;
-  if(t.includes(n)){won=true;$('msg').textContent='🎉 '+CH[sel][0]+' 도착! '+hist.length+'번 이동'}
+  const a=path(pos[sel],d,pos),b=bent,t=targets(goal);
+  const hit=orig()?undefined:a.find(c=>t.includes(c)),n=hit??a[a.length-1];
+  if(n===undefined||n===pos[sel]&&hit===undefined)return;
+  hist.push([sel,pos[sel],d,b]);pos[sel]=n;
+  if(t.includes(n)&&(!orig()||goal===WILD||sel===(goal/4|0))){
+    const mine=hist.filter(h=>h[0]===sel);
+    if(!orig()||mine.some(h=>h[3])||new Set(mine.map(h=>h[2]%2)).size>1){won=true;$('msg').textContent='🎉 '+NAME[sel]+' 로봇 도착! '+hist.length+'번 이동'}
+    else $('msg').textContent='한 번도 꺾지 않아서 인정되지 않아요.';
+  }
   draw();
 }
+// 최단 수순 (너비 우선 탐색). i<0 이면 아무 로봇
+function solve(i,from,max){
+  const t=targets(goal);
+  const key=(p,f)=>{const o=p.filter((_,j)=>j!==i);if(!hard)o.sort((a,b)=>a-b);return o.reduce((k,c)=>k*400+c,i<0?0:p[i]*4+f)};
+  let front=[[from,0,null]];
+  const seen=new Set([key(from,0)]);
+  for(let depth=1;depth<=max&&front.length;depth++){
+    const next=[];
+    for(const[p,f,prev]of front){
+      for(let r=0;r<5;r++)for(let d=0;d<4;d++){
+        const a=path(p[r],d,p),hit=orig()?undefined:a.find(c=>t.includes(c)),n=hit??a[a.length-1];
+        if(n===undefined||n===p[r]&&hit===undefined)continue;
+        const g=r===i?(bent?3:f|(d%2?2:1)):f,node=[r,d,prev];
+        if(orig()?r===i&&t.includes(n)&&g===3:hit!==undefined){const out=[];for(let x=node;x;x=x[2])out.unshift(x);return{sol:out}}
+        const q=p.slice();q[r]=n;
+        const k=key(q,g);
+        if(!seen.has(k)){seen.add(k);next.push([q,g,node])}
+      }
+      if(seen.size>600000)return{limit:depth-1};
+    }
+    front=next;
+  }
+  return{};
+}
+function answer(){
+  let best=null,sure=99;
+  for(const i of !orig()?[-1]:goal===WILD?[0,1,2,3,4]:[goal/4|0]){
+    const r=solve(i,start,best?best.length-1:14);
+    if(r.sol)best=r.sol;
+    if(r.limit!==undefined)sure=Math.min(sure,r.limit);
+  }
+  if(!best)return sure<99?sure+'번 이내에는 답이 없고, 그 이상은 너무 복잡해서 못 찾았어요.':'이 배치에서는 답이 없어요.';
+  return(sure>=best.length-1?'최단 ':'찾은 답 ')+best.length+'번: '+best.map((m,k)=>(k+1)+') '+NAME[m[0]]+' '+'↑→↓←'[m[1]]).join('  ');
+}
 const xy=c=>[c%N*10+5,(c/N|0)*10+5];
+const bot=([x,y])=>`<g transform="translate(${x} ${y})"><path d="M0-2V-3.4" stroke="#17323a" stroke-width=".6"/><circle cy="-3.5" r=".7" fill="#17323a"/><rect x="-3" y="-2.2" width="6" height="5" rx="1.2" fill="#fff" stroke="#17323a" stroke-width=".6"/><circle cx="-1.3" r=".8" fill="#17323a"/><circle cx="1.3" r=".8" fill="#17323a"/><path d="M-1.4 1.7h2.8" stroke="#17323a" stroke-width=".6"/></g>`;
+const mark=(t,x,y,s)=>`<text x="${x}" y="${y}" font-size="${s}" fill="${!orig()?SYM[t][1]:t===WILD?'url(#rb)':COL[t/4|0]}" text-anchor="middle" dominant-baseline="central">${!orig()?SYM[t][0]:t===WILD?'✦':SHAPE[t%4]}\uFE0E</text>`;
 function draw(){
-  let h='<rect width="200" height="200" fill="var(--tile)"/>',w='';
+  let h='<defs><linearGradient id="rb" x2="1" y2="1"><stop stop-color="red"/><stop offset=".35" stop-color="orange"/><stop offset=".65" stop-color="green"/><stop offset="1" stop-color="blue"/></linearGradient></defs><rect width="200" height="200" fill="var(--tile)"/>',w='';
   for(let i=1;i<N;i++)h+=`<path d="M${i*10} 0V200M0 ${i*10}H200" stroke="var(--line)" stroke-width=".3"/>`;
-  const text=(c,t,s,col)=>{const[x,y]=xy(c);return`<text x="${x}" y="${y}" font-size="${s}" fill="${col}" text-anchor="middle" dominant-baseline="central">${t}</text>`};
-  syms.forEach((c,j)=>{
-    const i=kinds[j];
+  if(orig()){h+='<rect x="90" y="90" width="20" height="20" fill="var(--line)"/>';if(goal>=0)h+=mark(goal,100,100,14)}
+  tc.forEach((c,j)=>{
     const[x,y]=xy(c);
-    if(i===goal)h+=`<rect x="${x-5}" y="${y-5}" width="10" height="10" fill="${SYM[i][1]}" opacity=".3"/>`;
-    h+=text(c,SYM[i][0]+'\uFE0E',8,SYM[i][1]);
+    if(kind[j]===goal)h+=`<rect x="${x-5}" y="${y-5}" width="10" height="10" fill="var(--go)" opacity=".35"/>`;
+    h+=mark(kind[j],x,y,8);
   });
   for(const c in diag){
     const[x,y]=xy(+c),m=diag[c];
-    h+=`<path d="M${x-4} ${m.slash?y+4:y-4}L${x+4} ${m.slash?y-4:y+4}" stroke="${CH[m.color][1]}" stroke-width="2" stroke-linecap="round"/>`;
+    h+=`<path d="M${x-4} ${m.slash?y+4:y-4}L${x+4} ${m.slash?y-4:y+4}" stroke="${COL[m.color]}" stroke-width="2" stroke-linecap="round"/>`;
   }
-  portal.forEach(c=>{ // 무지개 회오리
+  portal.forEach(c=>{
     const[x,y]=xy(c),pt=k=>{const r=.3+k*.125,t=k*Math.PI/6;return(x+r*Math.cos(t))+' '+(y+r*Math.sin(t))};
     for(let k=0;k<35;k++)h+=`<path d="M${pt(k)}L${pt(k+1)}" stroke="hsl(${k*10},90%,52%)" stroke-width="1.3" stroke-linecap="round"/>`;
   });
@@ -173,7 +227,7 @@ function draw(){
   h+=`<g stroke="var(--ink)" stroke-width="1.4" stroke-linecap="round" fill="none">${w}</g>`;
   pos.forEach((c,i)=>{
     const[x,y]=xy(c);
-    h+=`<g data-i="${i}"><circle cx="${x}" cy="${y}" r="4.7" fill="${CH[i][1]}" stroke="var(--ink)" stroke-width="${i===sel?1.1:0}"/>${bot([x,y])}</g>`;
+    h+=`<g data-i="${i}"><circle cx="${x}" cy="${y}" r="4.7" fill="${COL[i]}" stroke="var(--ink)" stroke-width="${i===sel?1.1:0}"/>${bot([x,y])}</g>`;
   });
   $('board').innerHTML=h;
   $('count').textContent=hist.length;
@@ -212,12 +266,23 @@ $('timer').onclick=()=>{
   show();tick=setInterval(show,200);
 };
 $('draw').onclick=pick;
-$('round').onclick=()=>{stop();$('timer').textContent='⏱ 1분 시작';newRound()};
-$('mode').onclick=()=>{hard=!hard;$('mode').textContent=hard?'쉬운 버전':'어려운 버전';$('round').onclick()};
+$('solve').onclick=()=>{
+  if(goal<0){$('msg').textContent='먼저 목표를 뽑아주세요.';return}
+  stop();$('timer').textContent='⏱ 1분 시작';
+  $('reset').onclick();
+  $('msg').textContent='정답 계산 중…';
+  setTimeout(()=>{$('msg').textContent=answer()},50);
+};
+$('round').onclick=()=>{stop();$('timer').textContent='⏱ 1분 시작';newMap()};
+document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>{
+  mode=b.dataset.mode;
+  document.querySelectorAll('[data-mode]').forEach(x=>x.classList.toggle('main',x===b));
+  $('round').onclick();
+});
 $('undo').onclick=()=>{const h=hist.pop();if(h){[sel]=h;pos[sel]=h[1];won=false;$('msg').textContent='';draw()}};
 $('reset').onclick=()=>{pos=start.slice();hist=[];won=false;$('msg').textContent='처음 위치로 돌아왔어요.';draw()};
 $('zoom').onclick=()=>{$('zoom').textContent=$('wrap').classList.toggle('big')?'화면에 맞추기':'칸 크게 (약 1cm)'};
-newRound();
+newMap();
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 </script>
 </body>
