@@ -16,7 +16,7 @@ button{font:600 16px inherit;font-family:inherit;padding:10px 14px;border:1px so
 button.main{background:var(--go);color:#fff}
 #goal{font-size:34px;min-width:2em}
 #wrap{overflow:auto;max-width:100%}
-svg{display:block;margin:auto;width:min(96vw,calc(100vh - 270px));min-width:320px;touch-action:none}
+svg{display:block;margin:auto;width:min(96vw,calc(100vh - 210px));min-width:320px;touch-action:none}
 .big svg{width:1040px;touch-action:auto}
 #msg{min-height:1.4em;margin:4px}
 </style>
@@ -30,12 +30,6 @@ svg{display:block;margin:auto;width:min(96vw,calc(100vh - 270px));min-width:320p
 </div>
 <div id="msg" role="status"></div>
 <div id="wrap"><svg id="board" viewBox="-1 -1 202 202"></svg></div>
-<div class="bar">
-<button onclick="move(3)" aria-label="왼쪽">◀</button>
-<button onclick="move(0)" aria-label="위">▲</button>
-<button onclick="move(2)" aria-label="아래">▼</button>
-<button onclick="move(1)" aria-label="오른쪽">▶</button>
-</div>
 <div class="bar">
 <button id="undo">한 수 되돌리기</button>
 <button id="reset">처음 위치로</button>
@@ -193,8 +187,14 @@ $('board').onpointerdown=e=>{
 $('board').onpointerup=e=>{
   if(!from)return;
   const x=e.clientX-from[0],y=e.clientY-from[1];from=null;
-  if(!$('wrap').classList.contains('big')&&Math.max(Math.abs(x),Math.abs(y))>24)
-    move(Math.abs(x)>Math.abs(y)?(x>0?1:3):(y>0?2:0));
+  if(Math.max(Math.abs(x),Math.abs(y))>24){
+    if(!$('wrap').classList.contains('big'))move(Math.abs(x)>Math.abs(y)?(x>0?1:3):(y>0?2:0));
+    return;
+  }
+  // 터치·클릭: 선택한 로봇과 같은 줄의 칸을 누르면 그 방향으로 이동
+  const r=$('board').getBoundingClientRect(),cell=v=>Math.floor((v/r.width*202-1)/10);
+  const dx=cell(e.clientX-r.left)-pos[sel]%N,dy=cell(e.clientY-r.top)-(pos[sel]/N|0);
+  if(!dx!==!dy)move(dx?(dx>0?1:3):(dy>0?2:0));
 };
 let tick,audio;
 function stop(){clearInterval(tick);tick=null}
